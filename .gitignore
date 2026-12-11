@@ -1,0 +1,20 @@
+AGENT.md
+.mcp.json
+contracts/lib
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+.env
+*.env
+node_modules/
+dist/
+build/
+.vscode/
+BreezePool.standard-json.json
+
+
+# uncoment later when they are fully implemented
+sdk/
+scripts/
+docs/
+README.md
