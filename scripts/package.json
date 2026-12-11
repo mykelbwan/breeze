@@ -1,0 +1,26 @@
+{
+  "name": "breeze-boundary-verification",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dry-run": "tsx verify-boundaries.ts --dry-run",
+    "dry-run:breeze": "tsx verify-boundaries.ts --target=breeze --dry-run",
+    "dry-run:challenge": "tsx verify-boundaries.ts --target=challenge --dry-run",
+    "broadcast:breeze": "tsx verify-boundaries.ts --target=breeze --broadcast",
+    "broadcast:challenge": "tsx verify-boundaries.ts --target=challenge --broadcast",
+    "warmup": "tsx warmup.ts",
+    "warmup:broadcast": "tsx warmup.ts --broadcast",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@breeze/sdk": "file:../sdk",
+    "dotenv": "^16.5.0",
+    "viem": "^2.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3"
+  }
+}

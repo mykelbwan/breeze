@@ -1,0 +1,33 @@
+{
+  "name": "@breeze/sdk",
+  "version": "0.1.0",
+  "description": "Track 1 BreezePool & Native 0x53 Sponsored Transaction SDK + CLI for Pharos Atlantic Testnet",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "breeze": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc && chmod +x dist/cli.js",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test dist/tx0x53.test.js dist/breezePool.test.js",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "viem": "^2.28.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}
