@@ -56,14 +56,6 @@ const REPO_ROOT = path.resolve(__dirname, "..");
 dotenv.config({ path: path.join(REPO_ROOT, ".env") });
 dotenv.config({ path: path.join(__dirname, ".env"), override: true });
 
-// Throwaway deterministic dummy keys used ONLY in --dry-run mode when env keys are unset
-const DRY_RUN_DUMMY_KEYS = {
-  A: "0x000000000000000000000000000000000000000000000000000000000000a001" as Hex,
-  B: "0x000000000000000000000000000000000000000000000000000000000000b002" as Hex,
-  C: "0x000000000000000000000000000000000000000000000000000000000000c003" as Hex,
-  SIGNER: "0x00000000000000000000000000000000000000000000000000000000000a11ce" as Hex,
-};
-
 type TargetMode = "breeze" | "challenge";
 type StepOutcome =
   | "DRY_RUN_ONLY"
@@ -122,25 +114,35 @@ function parseCliArgs(): { target: TargetMode; broadcast: boolean } {
   return { target, broadcast };
 }
 
-function isValidPrivateKey(v: string | undefined): v is Hex {
-  return Boolean(v && /^0x[0-9a-fA-F]{64}$/.test(v.trim()));
+function normalizePrivateKey(raw: string, label: string): Hex {
+  const trimmed = raw.trim();
+  const prefixed = trimmed.startsWith("0x") ? trimmed : `0x${trimmed}`;
+  if (!/^0x[0-9a-fA-F]{64}$/.test(prefixed)) {
+    throw new Error(`Invalid private key format in ${label}: expected 32-byte hex string.`);
+  }
+  return prefixed as Hex;
 }
 
-function loadPrivateKey(
-  envName: string,
-  fallbackDummy: Hex,
-  broadcast: boolean,
-): { key: Hex; isDummy: boolean } {
-  const raw = process.env[envName]?.trim();
-  if (isValidPrivateKey(raw)) {
-    return { key: raw as Hex, isDummy: false };
+function requirePrivateKey(envNames: readonly string[]): Hex {
+  for (const name of envNames) {
+    const raw = process.env[name]?.trim();
+    if (raw) {
+      return normalizePrivateKey(raw, name);
+    }
   }
-  if (broadcast) {
-    throw new Error(
-      `Missing valid 32-byte hex ${envName} in environment. Refusing to --broadcast with dummy keys.`,
-    );
+  throw new Error(
+    `Missing required private key in environment (checked: ${envNames.join(", ")}). Set it in scripts/.env.`,
+  );
+}
+
+function optionalPrivateKey(envNames: readonly string[]): Hex | null {
+  for (const name of envNames) {
+    const raw = process.env[name]?.trim();
+    if (raw) {
+      return normalizePrivateKey(raw, name);
+    }
   }
-  return { key: fallbackDummy, isDummy: true };
+  return null;
 }
 
 /** Hard Guardrail #1: Refuse to run quota boundary verification against TargetedSponsor. */
@@ -347,22 +349,17 @@ async function main(): Promise<void> {
   // Hard Guardrail #1: Never run quota boundaries against TargetedSponsor
   assertNotTargetedSponsor(sponsorAddress);
 
-  const keyA = loadPrivateKey("ACCOUNT_A_PRIVATE_KEY", DRY_RUN_DUMMY_KEYS.A, broadcast);
-  const keyB = loadPrivateKey("ACCOUNT_B_PRIVATE_KEY", DRY_RUN_DUMMY_KEYS.B, broadcast);
-  const keyC = loadPrivateKey("ACCOUNT_C_PRIVATE_KEY", DRY_RUN_DUMMY_KEYS.C, broadcast);
-  const keySigner = loadPrivateKey(
-    "BREEZE_VOUCHER_SIGNER_PRIVATE_KEY",
-    DRY_RUN_DUMMY_KEYS.SIGNER,
-    false,
-  );
+  const keyA = requirePrivateKey(["PRIVATE_KEY_A", "ACCOUNT_A_PRIVATE_KEY"]);
+  const keyB = requirePrivateKey(["PRIVATE_KEY_B", "ACCOUNT_B_PRIVATE_KEY"]);
+  const keyC = requirePrivateKey(["PRIVATE_KEY_C", "ACCOUNT_C_PRIVATE_KEY"]);
+  const keySigner =
+    optionalPrivateKey(["BREEZE_VOUCHER_SIGNER_PRIVATE_KEY"]) ?? keyC;
 
-  const allRealSecrets = [keyA, keyB, keyC, keySigner]
-    .filter((k) => !k.isDummy)
-    .map((k) => k.key);
+  const allRealSecrets: Hex[] = Array.from(new Set([keyA, keyB, keyC, keySigner]));
 
-  const accA = privateKeyToAccount(keyA.key);
-  const accB = privateKeyToAccount(keyB.key);
-  const accC = privateKeyToAccount(keyC.key);
+  const accA = privateKeyToAccount(keyA);
+  const accB = privateKeyToAccount(keyB);
+  const accC = privateKeyToAccount(keyC);
 
   const publicClient = createPublicClient({
     chain: pharosAtlanticTestnet,
@@ -395,9 +392,9 @@ async function main(): Promise<void> {
   ]);
 
   const accountsMeta: Array<{ label: "A" | "B" | "C"; account: ReturnType<typeof privateKeyToAccount>; key: Hex }> = [
-    { label: "A", account: accA, key: keyA.key },
-    { label: "B", account: accB, key: keyB.key },
-    { label: "C", account: accC, key: keyC.key },
+    { label: "A", account: accA, key: keyA },
+    { label: "B", account: accB, key: keyB },
+    { label: "C", account: accC, key: keyC },
   ];
 
   const snapshots: AccountSnapshot[] = [];
@@ -648,7 +645,7 @@ async function main(): Promise<void> {
     isNegativeProbe: true,
     senderLabel: "C",
     senderAccount: accC,
-    senderKey: keyC.key,
+    senderKey: keyC,
     to: referenceAppAddress,
     value: 0n,
     data: runDataOk,
@@ -662,7 +659,7 @@ async function main(): Promise<void> {
     isNegativeProbe: true,
     senderLabel: "A",
     senderAccount: accA,
-    senderKey: keyA.key,
+    senderKey: keyA,
     to: referenceAppAddress,
     value: 0n,
     data: pingData,
@@ -672,7 +669,7 @@ async function main(): Promise<void> {
 
   if (target === "breeze") {
     const spoofedVoucher = await signMode1VoucherPayerData({
-      signerPrivateKey: keySigner.key,
+      signerPrivateKey: keySigner,
       chainId: BigInt(PHAROS_ATLANTIC_CHAIN_ID),
       verifyingContract: sponsorAddress,
       tenantId,
@@ -691,7 +688,7 @@ async function main(): Promise<void> {
       isNegativeProbe: true,
       senderLabel: "C",
       senderAccount: accC,
-      senderKey: keyC.key,
+      senderKey: keyC,
       to: referenceAppAddress,
       value: 0n,
       data: runDataOk,
@@ -707,7 +704,7 @@ async function main(): Promise<void> {
     isNegativeProbe: false,
     senderLabel: "A",
     senderAccount: accA,
-    senderKey: keyA.key,
+    senderKey: keyA,
     to: referenceAppAddress,
     value: 0n,
     data: runDataOk,
@@ -721,7 +718,7 @@ async function main(): Promise<void> {
     isNegativeProbe: true,
     senderLabel: "A",
     senderAccount: accA,
-    senderKey: keyA.key,
+    senderKey: keyA,
     to: referenceAppAddress,
     value: 0n,
     data: runDataRevert,
@@ -869,7 +866,7 @@ async function main(): Promise<void> {
     isNegativeProbe: false,
     senderLabel: "B",
     senderAccount: accB,
-    senderKey: keyB.key,
+    senderKey: keyB,
     to: referenceAppAddress,
     value: 0n,
     data: runDataOk,
